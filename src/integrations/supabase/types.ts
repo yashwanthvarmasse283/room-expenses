@@ -23,6 +23,7 @@ export type Database = {
           sender_id: string
           sender_name: string
         }
+        ComputedFields: never
         Insert: {
           admin_id: string
           content: string
@@ -59,6 +60,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           admin_id: string
           amount?: number
@@ -97,6 +99,7 @@ export type Database = {
           quantity: number
           unit_price: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           expense_id: string
@@ -127,6 +130,7 @@ export type Database = {
           user_id: string
           user_name: string
         }
+        ComputedFields: never
         Insert: {
           admin_id: string
           date?: string
@@ -164,6 +168,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           admin_id: string
@@ -191,6 +196,7 @@ export type Database = {
           monthly_budget: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           admin_id: string
           created_at?: string
@@ -220,6 +226,7 @@ export type Database = {
           reply: string | null
           to_admin_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
@@ -267,6 +274,7 @@ export type Database = {
           user_name: string
           year: number
         }
+        ComputedFields: never
         Insert: {
           admin_id: string
           amount_paid?: number
@@ -318,6 +326,7 @@ export type Database = {
           pinned: boolean | null
           title: string
         }
+        ComputedFields: never
         Insert: {
           admin_id: string
           content: string
@@ -353,6 +362,7 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -382,6 +392,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           category: string
@@ -415,6 +426,7 @@ export type Database = {
           type: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           category?: string
@@ -462,6 +474,7 @@ export type Database = {
           user_id: string
           view_only: boolean
         }
+        ComputedFields: never
         Insert: {
           admin_code?: string | null
           admin_contributions_enabled?: boolean
@@ -530,6 +543,7 @@ export type Database = {
           id: string
           type: string
         }
+        ComputedFields: never
         Insert: {
           admin_id: string
           amount: number
@@ -570,6 +584,7 @@ export type Database = {
           name: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           admin_id: string
@@ -619,6 +634,7 @@ export type Database = {
           split_among: string[] | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           admin_id: string
           amount: number
@@ -675,6 +691,7 @@ export type Database = {
           reviewed_by: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           admin_id: string
           amount: number
@@ -729,6 +746,7 @@ export type Database = {
           settled_at: string | null
           to_user: string
         }
+        ComputedFields: never
         Insert: {
           admin_id: string
           amount: number
@@ -776,6 +794,7 @@ export type Database = {
           user_id: string
           year: number | null
         }
+        ComputedFields: never
         Insert: {
           admin_id: string
           amount: number
@@ -825,6 +844,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -846,6 +866,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           admin_id: string
           created_at?: string
@@ -873,8 +894,8 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      get_my_admin_id: { Args: never; Returns: string }
-      get_my_profile_id: { Args: never; Returns: string }
+      get_my_admin_id: { Args: Record<PropertyKey, never>; Returns: string }
+      get_my_profile_id: { Args: Record<PropertyKey, never>; Returns: string }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
