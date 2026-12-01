@@ -458,6 +458,7 @@ export type Database = {
           name: string
           personal_daily_limit: number
           updated_at: string
+          upi_id: string | null
           user_id: string
           view_only: boolean
         }
@@ -481,6 +482,7 @@ export type Database = {
           name: string
           personal_daily_limit?: number
           updated_at?: string
+          upi_id?: string | null
           user_id: string
           view_only?: boolean
         }
@@ -504,6 +506,7 @@ export type Database = {
           name?: string
           personal_daily_limit?: number
           updated_at?: string
+          upi_id?: string | null
           user_id?: string
           view_only?: boolean
         }
@@ -658,6 +661,63 @@ export type Database = {
           },
         ]
       }
+      room_reimbursements: {
+        Row: {
+          admin_id: string
+          amount: number
+          created_at: string
+          description: string
+          expense_date: string
+          id: string
+          paid_at: string | null
+          payment_reference: string | null
+          recipient_profile_id: string
+          reviewed_by: string | null
+          status: string
+        }
+        Insert: {
+          admin_id: string
+          amount: number
+          created_at?: string
+          description: string
+          expense_date?: string
+          id?: string
+          paid_at?: string | null
+          payment_reference?: string | null
+          recipient_profile_id: string
+          reviewed_by?: string | null
+          status?: string
+        }
+        Update: {
+          admin_id?: string
+          amount?: number
+          created_at?: string
+          description?: string
+          expense_date?: string
+          id?: string
+          paid_at?: string | null
+          payment_reference?: string | null
+          recipient_profile_id?: string
+          reviewed_by?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "room_reimbursements_admin_id_fkey"
+            columns: ["admin_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "room_reimbursements_recipient_profile_id_fkey"
+            columns: ["recipient_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       settlements: {
         Row: {
           admin_id: string
@@ -692,6 +752,65 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "settlements_admin_id_fkey"
+            columns: ["admin_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      upi_payment_requests: {
+        Row: {
+          admin_id: string
+          amount: number
+          created_at: string
+          id: string
+          member_name: string
+          month: number | null
+          payment_type: string
+          reference_number: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+          term: number | null
+          user_id: string
+          year: number | null
+        }
+        Insert: {
+          admin_id: string
+          amount: number
+          created_at?: string
+          id?: string
+          member_name: string
+          month?: number | null
+          payment_type: string
+          reference_number: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          term?: number | null
+          user_id: string
+          year?: number | null
+        }
+        Update: {
+          admin_id?: string
+          amount?: number
+          created_at?: string
+          id?: string
+          member_name?: string
+          month?: number | null
+          payment_type?: string
+          reference_number?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          term?: number | null
+          user_id?: string
+          year?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "upi_payment_requests_admin_id_fkey"
             columns: ["admin_id"]
             isOneToOne: false
             referencedRelation: "profiles"
@@ -764,6 +883,14 @@ export type Database = {
         Returns: boolean
       }
       lookup_admin_by_code: { Args: { _code: string }; Returns: string }
+      mark_room_reimbursement_paid: {
+        Args: { _reference: string; _reimbursement_id: string }
+        Returns: undefined
+      }
+      review_upi_payment_request: {
+        Args: { _approve: boolean; _request_id: string }
+        Returns: undefined
+      }
     }
     Enums: {
       app_role: "admin" | "user"
