@@ -1,0 +1,4 @@
+- [ ] Add member UPI details and collect payments with QR, transfer reference, and pending status.
+- [ ] Add admin payment review and record incoming transfers only after approval.
+- [ ] Add member reimbursement requests and admin UPI payout tracking.
+- [ ] Test the payment rules and verify the completed app flow.
