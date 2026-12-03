@@ -20,6 +20,7 @@ export interface Profile {
   blocked?: boolean;
   banned_until?: string | null;
   deleted_marker?: boolean;
+  upi_id?: string | null;
 }
 
 interface AuthContextType {
