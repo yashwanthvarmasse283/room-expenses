@@ -1,4 +1,4 @@
-- [ ] Add member UPI details and collect payments with QR, transfer reference, and pending status.
-- [ ] Add admin payment review and record incoming transfers only after approval.
-- [ ] Add member reimbursement requests and admin UPI payout tracking.
-- [ ] Test the payment rules and verify the completed app flow.
+- [ ] Use only the room admin's saved UPI ID for incoming room payments; remove fixed fallback IDs.
+- [ ] Let members start purse top-ups with their name and amount, then submit a UPI reference for admin approval.
+- [ ] Add expense-linked admin repayments to member UPI IDs and prevent duplicate payouts for the same expense.
+- [ ] Run payment tests and verify incoming approval, repayment, and expense-linked status handling.

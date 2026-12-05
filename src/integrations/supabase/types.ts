@@ -684,6 +684,7 @@ export type Database = {
           created_at: string
           description: string
           expense_date: string
+          expense_id: string | null
           id: string
           paid_at: string | null
           payment_reference: string | null
@@ -698,6 +699,7 @@ export type Database = {
           created_at?: string
           description: string
           expense_date?: string
+          expense_id?: string | null
           id?: string
           paid_at?: string | null
           payment_reference?: string | null
@@ -711,6 +713,7 @@ export type Database = {
           created_at?: string
           description?: string
           expense_date?: string
+          expense_id?: string | null
           id?: string
           paid_at?: string | null
           payment_reference?: string | null
@@ -724,6 +727,13 @@ export type Database = {
             columns: ["admin_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "room_reimbursements_expense_id_fkey"
+            columns: ["expense_id"]
+            isOneToOne: false
+            referencedRelation: "room_expenses"
             referencedColumns: ["id"]
           },
           {

@@ -1,0 +1,2 @@
+ALTER TABLE public.room_reimbursements ADD COLUMN IF NOT EXISTS expense_id uuid REFERENCES public.room_expenses(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS room_reimbursements_unique_expense_id ON public.room_reimbursements (expense_id) WHERE expense_id IS NOT NULL;
