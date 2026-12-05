@@ -2,6 +2,7 @@ import { useState } from 'react';
 import DayWiseLimits from '@/components/DayWiseLimits';
 import GroceryManager from '@/components/GroceryManager';
 import MonthlyBudgetTarget from '@/components/MonthlyBudgetTarget';
+import AdminPaymentReview from '@/components/AdminPaymentReview';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -80,6 +81,34 @@ const AdminControlCenter = () => {
     },
     enabled: !!profile,
   });
+
+  const { data: paymentRequests = [] } = useQuery({
+    queryKey: ['admin_payment_requests', profile?.id],
+    queryFn: async () => {
+      if (!profile?.id) return [];
+      const { data, error } = await supabase.from('upi_payment_requests').select('*')
+        .eq('admin_id', profile.id).order('created_at', { ascending: false }).limit(50);
+      if (error) throw error;
+      return data ?? [];
+    },
+    enabled: !!profile?.id,
+  });
+
+  const { data: reimbursementRequests = [] } = useQuery({
+    queryKey: ['admin_reimbursements', profile?.id],
+    queryFn: async () => {
+      if (!profile?.id) return [];
+      const { data, error } = await supabase.from('room_reimbursements').select('*')
+        .eq('admin_id', profile.id).order('created_at', { ascending: false }).limit(50);
+      if (error) throw error;
+      return data ?? [];
+    },
+    enabled: !!profile?.id,
+  });
+
+  const pendingPaymentCount =
+    paymentRequests.filter((r: any) => r.status === 'pending').length +
+    reimbursementRequests.filter((r: any) => r.status === 'pending').length;
 
   const currentBudget = (adminProfile as any)?.daily_food_budget ?? 120;
   const adminContribEnabled = (adminProfile as any)?.admin_contributions_enabled ?? true;
@@ -257,8 +286,16 @@ const AdminControlCenter = () => {
       </div>
 
       <Tabs defaultValue="members">
-        <TabsList>
+        <TabsList className="flex-wrap h-auto">
           <TabsTrigger value="members">Members</TabsTrigger>
+          <TabsTrigger value="payments" className="gap-1.5">
+            Payment Approvals
+            {pendingPaymentCount > 0 && (
+              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                {pendingPaymentCount}
+              </Badge>
+            )}
+          </TabsTrigger>
           <TabsTrigger value="virtual">Virtual Members</TabsTrigger>
           <TabsTrigger value="groceries">Groceries</TabsTrigger>
           <TabsTrigger value="settings">Settings</TabsTrigger>
@@ -536,6 +573,10 @@ const AdminControlCenter = () => {
 
         <TabsContent value="groceries" className="mt-4 space-y-4">
           <GroceryManager />
+        </TabsContent>
+
+        <TabsContent value="payments" className="mt-4 space-y-4">
+          {profile?.id && <AdminPaymentReview adminId={profile.id} members={users} />}
         </TabsContent>
 
         <TabsContent value="settings" className="mt-4 space-y-4">

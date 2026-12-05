@@ -12,10 +12,11 @@ import { Plus, ArrowUpRight, ArrowDownLeft, Wallet, Pencil, Trash2, CreditCard, 
 import { useToast } from '@/hooks/use-toast';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getUpiVpa } from '@/lib/upiHelper';
-import UpiPaymentSelector from '@/components/UpiPaymentSelector';
+import UpiTransferDialog from '@/components/UpiTransferDialog';
+import MemberReimbursements from '@/components/MemberReimbursements';
 
 const Purse = () => {
-  const { profile, role, isViewOnly } = useAuth();
+  const { user, profile, role, isViewOnly } = useAuth();
   const isAdmin = role === 'admin';
   const [open, setOpen] = useState(false);
   const [txType, setTxType] = useState<'inflow' | 'outflow'>('inflow');
@@ -27,11 +28,24 @@ const Purse = () => {
   const [description, setDescription] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [upiAmount, setUpiAmount] = useState('');
-  const [upiSelectorOpen, setUpiSelectorOpen] = useState(false);
+  const [upiDialogOpen, setUpiDialogOpen] = useState(false);
   const [paidBy, setPaidBy] = useState('');
   const [paidByManual, setPaidByManual] = useState('');
 
   const adminId = isAdmin ? profile?.id : profile?.admin_id;
+
+  const { data: adminProfile } = useQuery({
+    queryKey: ['admin_profile_purse', adminId],
+    queryFn: async () => {
+      if (!adminId) return null;
+      const { data } = await supabase.from('profiles').select('name, upi_id').eq('id', adminId).maybeSingle();
+      return data;
+    },
+    enabled: !!adminId,
+  });
+
+  const roomUpiId = adminProfile?.upi_id?.trim() || getUpiVpa();
+  const roomAdminName = adminProfile?.name || 'Room Admin';
 
   const { data: transactions = [] } = useQuery({
     queryKey: ['purse_transactions', adminId],
@@ -113,25 +127,34 @@ const Purse = () => {
       toast({ title: 'Enter amount', variant: 'destructive' });
       return;
     }
-    setUpiSelectorOpen(true);
+    setUpiDialogOpen(true);
   };
 
-  const confirmUpiPayment = async () => {
-    if (!adminId || !upiAmount || isViewOnly) return;
-    const { error } = await supabase.from('purse_transactions').insert({
-      admin_id: adminId, type: 'inflow', amount: Number(upiAmount),
-      date: new Date().toISOString().slice(0, 10),
-      description: `${profile?.name} - UPI Payment`,
+  const submitUpiTopupReference = async (reference: string) => {
+    if (!adminId || !user || !profile || !upiAmount || isViewOnly) {
+      throw new Error('Unable to submit payment request right now.');
+    }
+    const { error } = await supabase.from('upi_payment_requests').insert({
+      admin_id: adminId,
+      user_id: user.id,
+      member_name: profile.name,
+      payment_type: 'purse_topup',
+      amount: Number(upiAmount),
+      reference_number: reference,
+      status: 'pending',
     });
-    if (error) { toast({ title: 'Error', description: error.message, variant: 'destructive' }); return; }
-    queryClient.invalidateQueries({ queryKey: ['purse_transactions'] });
-    toast({ title: 'Payment confirmed!', description: `₹${upiAmount} added to purse` });
+    if (error) throw error;
+    await queryClient.invalidateQueries({ queryKey: ['admin_payment_requests', adminId] });
+    toast({
+      title: 'Reference submitted',
+      description: 'Transfer reference submitted! The admin will verify and credit your room purse.',
+    });
     setUpiAmount('');
   };
 
   const copyVpa = () => {
-    navigator.clipboard.writeText(getUpiVpa());
-    toast({ title: 'VPA Copied', description: getUpiVpa() });
+    navigator.clipboard.writeText(roomUpiId);
+    toast({ title: 'VPA Copied', description: roomUpiId });
   };
 
   const groupedByDate = (() => {
@@ -147,7 +170,7 @@ const Purse = () => {
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <h1 className="text-2xl font-bold text-foreground">Room Funds</h1>
-        {!isViewOnly && (
+        {isAdmin && !isViewOnly && (
           <div className="flex gap-2">
             <Dialog open={open} onOpenChange={o => { setOpen(o); if (!o) resetForm(); }}>
               <DialogTrigger asChild>
@@ -195,7 +218,7 @@ const Purse = () => {
         <CardContent className="space-y-3">
           <div className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">Room UPI ID:</span>
-            <span className="font-mono font-semibold text-foreground">{getUpiVpa()}</span>
+            <span className="font-mono font-semibold text-foreground">{roomUpiId}</span>
             <Button variant="outline" size="sm" onClick={copyVpa}>
               <Copy className="w-3 h-3 mr-1" />Copy
             </Button>
@@ -208,12 +231,16 @@ const Purse = () => {
               </Button>
             </div>
           )}
-          <UpiPaymentSelector
-            open={upiSelectorOpen}
-            onOpenChange={setUpiSelectorOpen}
-            amount={upiAmount ? Number(upiAmount) : undefined}
-            onPaymentConfirmed={confirmUpiPayment}
-            onCancel={() => setUpiAmount('')}
+          <UpiTransferDialog
+            open={upiDialogOpen}
+            onOpenChange={setUpiDialogOpen}
+            recipientUpiId={roomUpiId}
+            recipientName={roomAdminName}
+            amount={Number(upiAmount) || 0}
+            note={`Room fund top-up (${profile?.name || 'Member'})`}
+            title="Top up room fund via UPI"
+            direction="collect"
+            onSubmitReference={submitUpiTopupReference}
           />
         </CardContent>
       </Card>
@@ -241,6 +268,8 @@ const Purse = () => {
           <CardContent><div className="text-2xl font-bold text-destructive">₹{totalOut.toLocaleString()}</div></CardContent>
         </Card>
       </div>
+
+      <MemberReimbursements />
 
       <Card>
         <CardHeader><CardTitle className="text-base">Transaction History</CardTitle></CardHeader>

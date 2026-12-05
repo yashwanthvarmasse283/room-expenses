@@ -15,7 +15,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { getUpiVpa } from '@/lib/upiHelper';
-import UpiPaymentSelector from '@/components/UpiPaymentSelector';
+import UpiTransferDialog from '@/components/UpiTransferDialog';
 
 const TERM_LABELS: Record<number, string> = { 1: '1st – 10th', 2: '11th – 20th', 3: '21st – 30th' };
 
@@ -38,9 +38,8 @@ const Contributions = () => {
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [showHistory, setShowHistory] = useState(false);
   const currentTerm = getCurrentTerm();
-  const [pendingPayment, setPendingPayment] = useState<{ memberId: string; memberName: string; term: number } | null>(null);
-  const [showFallback, setShowFallback] = useState(false);
-  const [upiSelectorOpen, setUpiSelectorOpen] = useState(false);
+  const [pendingPayment, setPendingPayment] = useState<{ memberId: string; memberName: string; term: number; amount: number } | null>(null);
+  const [upiDialogOpen, setUpiDialogOpen] = useState(false);
   const [partialOpen, setPartialOpen] = useState(false);
   const [partialFor, setPartialFor] = useState<{ memberId: string; memberName: string; term: number; alreadyPaid: number; expected: number } | null>(null);
   const [partialAmount, setPartialAmount] = useState('');
@@ -51,12 +50,14 @@ const Contributions = () => {
     queryKey: ['admin_profile_contrib', adminId],
     queryFn: async () => {
       if (!adminId) return null;
-      const { data } = await supabase.from('profiles').select('admin_contributions_enabled').eq('id', adminId).single();
+      const { data } = await supabase.from('profiles').select('name, upi_id, admin_contributions_enabled').eq('id', adminId).single();
       return data;
     },
     enabled: !!adminId,
   });
   const adminContribEnabled = (adminProfile as any)?.admin_contributions_enabled ?? true;
+  const roomUpiId = (adminProfile as any)?.upi_id?.trim() || getUpiVpa();
+  const roomAdminName = (adminProfile as any)?.name || 'Room Admin';
 
   const { data: members = [] } = useQuery({
     queryKey: ['room_members_contrib', adminId],
@@ -107,6 +108,24 @@ const Contributions = () => {
     enabled: !!adminId,
   });
 
+  const { data: paymentRequests = [] } = useQuery({
+    queryKey: ['upi_payment_requests', adminId, year, month],
+    queryFn: async () => {
+      if (!adminId) return [];
+      const { data, error } = await supabase
+        .from('upi_payment_requests')
+        .select('*')
+        .eq('admin_id', adminId)
+        .eq('payment_type', 'contribution')
+        .eq('year', year)
+        .eq('month', month)
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      return data ?? [];
+    },
+    enabled: !!adminId,
+  });
+
   const getLimit = (userId: string, term: number) => {
     const limit = contribLimits.find((l: any) => l.user_id === userId && l.term === term);
     return limit ? Number(limit.amount) : 500;
@@ -121,6 +140,12 @@ const Contributions = () => {
           qc.invalidateQueries({ queryKey: ['contributions', adminId, year, month] });
           qc.invalidateQueries({ queryKey: ['purse_transactions'] });
           qc.invalidateQueries({ queryKey: ['personal_wallet'] });
+        }
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'upi_payment_requests', filter: `admin_id=eq.${adminId}` },
+        () => {
+          qc.invalidateQueries({ queryKey: ['upi_payment_requests', adminId, year, month] });
+          qc.invalidateQueries({ queryKey: ['admin_payment_requests', adminId] });
         }
       )
       .subscribe();
@@ -198,11 +223,17 @@ const Contributions = () => {
     recordPayment(memberId, memberName, term);
 
   const handlePayNow = (memberId: string, memberName: string, term: number) => {
-    setPendingPayment({ memberId, memberName, term });
-    setUpiSelectorOpen(true);
+    if (getPendingRequest(memberId, term)) return;
+    const limit = getLimit(memberId, term);
+    const record = getStatus(memberId, term);
+    const paidAmount = Number(record?.amount_paid ?? 0);
+    const remaining = Math.max(0, limit - paidAmount);
+    setPendingPayment({ memberId, memberName, term, amount: remaining > 0 ? remaining : limit });
+    setUpiDialogOpen(true);
   };
 
   const openPartialDialog = (memberId: string, memberName: string, term: number) => {
+    if (!isAdmin && getPendingRequest(memberId, term)) return;
     const expected = getLimit(memberId, term);
     const record = getStatus(memberId, term);
     const alreadyPaid = Number(record?.amount_paid ?? 0);
@@ -218,24 +249,57 @@ const Contributions = () => {
       if (!amt || amt <= 0) throw new Error('Enter a valid amount');
       const remaining = partialFor.expected - partialFor.alreadyPaid;
       if (amt > remaining) throw new Error(`Amount exceeds remaining ₹${remaining}`);
-      await recordPayment(partialFor.memberId, partialFor.memberName, partialFor.term, amt);
+      if (isAdmin) {
+        await recordPayment(partialFor.memberId, partialFor.memberName, partialFor.term, amt);
+        return 'recorded' as const;
+      }
+      setPendingPayment({
+        memberId: partialFor.memberId,
+        memberName: partialFor.memberName,
+        term: partialFor.term,
+        amount: amt,
+      });
+      return 'upi' as const;
     },
-    onSuccess: () => {
-      toast({ title: 'Partial payment recorded', description: 'Purse credited.' });
+    onSuccess: (mode) => {
+      if (mode === 'recorded') {
+        toast({ title: 'Partial payment recorded', description: 'Purse credited.' });
+      } else {
+        setUpiDialogOpen(true);
+      }
       setPartialOpen(false);
       setPartialFor(null);
     },
     onError: (e: any) => toast({ title: 'Error', description: e.message, variant: 'destructive' }),
   });
 
-  const confirmPayment = useMutation({
-    mutationFn: async () => {
-      if (!pendingPayment) throw new Error('No pending payment');
-      await silentMarkPaid(pendingPayment.memberId, pendingPayment.memberName, pendingPayment.term);
-    },
-    onSuccess: () => { toast({ title: 'Payment confirmed & marked as paid!' }); setPendingPayment(null); setShowFallback(false); },
-    onError: (e: any) => toast({ title: 'Error', description: e.message, variant: 'destructive' }),
-  });
+  const submitContributionReference = async (ref: string) => {
+    if (!adminId || !pendingPayment) {
+      throw new Error('No pending contribution payment selected.');
+    }
+    const { error } = await supabase.from('upi_payment_requests').insert({
+      admin_id: adminId,
+      user_id: pendingPayment.memberId,
+      member_name: pendingPayment.memberName,
+      payment_type: 'contribution',
+      amount: pendingPayment.amount,
+      year,
+      month,
+      term: pendingPayment.term,
+      reference_number: ref,
+      status: 'pending',
+    });
+    if (error) throw error;
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['upi_payment_requests', adminId, year, month] }),
+      qc.invalidateQueries({ queryKey: ['admin_payment_requests', adminId] }),
+    ]);
+    toast({
+      title: 'Reference submitted',
+      description: 'Transfer reference submitted! The admin will verify before updating your contribution.',
+    });
+    setPendingPayment(null);
+  };
 
   const markPaid = useMutation({
     mutationFn: async ({ memberId, memberName, term }: { memberId: string; memberName: string; term: number }) => {
@@ -255,13 +319,15 @@ const Contributions = () => {
   });
 
   const getStatus = (memberId: string, term: number) => contributions.find((c: any) => c.user_id === memberId && c.term === term);
+  const getPendingRequest = (memberId: string, term: number) =>
+    paymentRequests.find((r: any) => r.user_id === memberId && r.term === term && r.status === 'pending');
   const isCurrentMonth = year === now.getFullYear() && month === now.getMonth() + 1;
   const monthOptions = useMemo(() => Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: new Date(2000, i).toLocaleString('default', { month: 'long' }) })), []);
   const yearOptions = useMemo(() => { const y = now.getFullYear(); return [y - 1, y, y + 1].map(v => ({ value: String(v), label: String(v) })); }, []);
 
   const copyVpa = () => {
-    navigator.clipboard.writeText(getUpiVpa());
-    toast({ title: 'VPA Copied', description: getUpiVpa() });
+    navigator.clipboard.writeText(roomUpiId);
+    toast({ title: 'VPA Copied', description: roomUpiId });
   };
 
   // Combine real + virtual members for display
@@ -276,12 +342,14 @@ const Contributions = () => {
     return allDisplayMembers.map((m: any) => {
       const termStatuses = [1, 2, 3].map(term => {
         const record = getStatus(m.id, term);
+        const pendingReq = getPendingRequest(m.id, term);
         const limit = getLimit(m.id, term);
         const paidAmount = Number(record?.amount_paid ?? (record?.paid ? limit : 0));
         return {
           term,
           paid: record?.paid === true,
           partial: paidAmount > 0 && paidAmount < limit,
+          pendingReq,
           paidAt: record?.paid_at,
           amount: paidAmount,
           remaining: Math.max(0, limit - paidAmount),
@@ -290,7 +358,7 @@ const Contributions = () => {
       });
       return { ...m, termStatuses };
     });
-  }, [allDisplayMembers, contributions, contribLimits]);
+  }, [allDisplayMembers, contributions, contribLimits, paymentRequests]);
 
   const TermCards = () => (
     <div className="grid gap-4">
@@ -320,6 +388,7 @@ const Contributions = () => {
             <div className="space-y-2">
               {allDisplayMembers.map((m: any) => {
                 const record = getStatus(m.id, term);
+                const pendingReq = getPendingRequest(m.id, term);
                 const isPaid = record?.paid === true;
                 const isSelf = m.id === user?.id;
                 const isAdminMember = m.profileId === adminId;
@@ -330,7 +399,7 @@ const Contributions = () => {
                 const remaining = Math.max(0, limit - paidAmount);
                 const isPartial = paidAmount > 0 && paidAmount < limit;
                 const pct = limit > 0 ? Math.min(100, Math.round((paidAmount / limit) * 100)) : 0;
-                const isProcessing = markPaid.isPending || confirmPayment.isPending || submitPartial.isPending;
+                const isProcessing = markPaid.isPending || submitPartial.isPending;
 
                 return (
                   <div key={m.id} className="py-2 px-3 rounded-lg bg-muted/50 space-y-2">
@@ -356,25 +425,36 @@ const Contributions = () => {
                             )}
                           </>
                         ) : (
-                          canMark && !hideContribButton && (
-                            <>
-                              {isPartial && <Badge variant="outline" className="text-[10px] border-[hsl(var(--warning))] text-[hsl(var(--warning))]">₹{paidAmount} paid</Badge>}
-                              {isSelf && !m.isVirtual && (
-                                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handlePayNow(m.id, m.name, term)} disabled={isProcessing}>
-                                  <CreditCard className="w-3 h-3 mr-1" />Pay
-                                </Button>
-                              )}
-                              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => openPartialDialog(m.id, m.name, term)} disabled={isProcessing}>
-                                <Wallet className="w-3 h-3 mr-1" />Partial
-                              </Button>
-                              <Button size="sm" className="h-7 text-xs"
-                                onClick={() => markPaid.mutate({ memberId: m.id, memberName: m.name, term })}
-                                disabled={isProcessing}
-                              >
-                                {isProcessing ? '…' : 'Mark Paid'}
-                              </Button>
-                            </>
-                          )
+                          <>
+                            {pendingReq && (
+                              <Badge variant="outline" className="text-[10px] border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                                Verification Pending (Ref: {pendingReq.reference_number})
+                              </Badge>
+                            )}
+                            {canMark && !hideContribButton && (
+                              <>
+                                {isPartial && <Badge variant="outline" className="text-[10px] border-[hsl(var(--warning))] text-[hsl(var(--warning))]">₹{paidAmount} paid</Badge>}
+                                {isSelf && !m.isVirtual && (
+                                  <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handlePayNow(m.id, m.name, term)} disabled={isProcessing || !!pendingReq}>
+                                    <CreditCard className="w-3 h-3 mr-1" />Pay Now
+                                  </Button>
+                                )}
+                                {(isAdmin || isSelf) && (
+                                  <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => openPartialDialog(m.id, m.name, term)} disabled={isProcessing || (!isAdmin && !!pendingReq)}>
+                                    <Wallet className="w-3 h-3 mr-1" />Partial
+                                  </Button>
+                                )}
+                                {isAdmin && (
+                                  <Button size="sm" className="h-7 text-xs"
+                                    onClick={() => markPaid.mutate({ memberId: m.id, memberName: m.name, term })}
+                                    disabled={isProcessing}
+                                  >
+                                    {isProcessing ? '…' : 'Mark Paid'}
+                                  </Button>
+                                )}
+                              </>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -425,6 +505,13 @@ const Contributions = () => {
                           <Badge variant="secondary" className="text-[10px] bg-[hsl(var(--success))]/10 text-[hsl(var(--success))]">₹{ts.limit}</Badge>
                           {ts.paidAt && <p className="text-[10px] text-muted-foreground mt-0.5">{new Date(ts.paidAt).toLocaleDateString()}</p>}
                         </div>
+                      ) : ts.pendingReq ? (
+                        <div>
+                          <Badge variant="outline" className="text-[10px] border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                            Verification Pending
+                          </Badge>
+                          <p className="text-[10px] text-muted-foreground mt-0.5">Ref: {ts.pendingReq.reference_number}</p>
+                        </div>
                       ) : ts.partial ? (
                         <div>
                           <Badge variant="outline" className="text-[10px] border-[hsl(var(--warning))] text-[hsl(var(--warning))]">₹{ts.amount} / ₹{ts.limit}</Badge>
@@ -461,7 +548,7 @@ const Contributions = () => {
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={copyVpa}>
-            <Copy className="w-3 h-3 mr-1" />Copy UPI: {getUpiVpa()}
+            <Copy className="w-3 h-3 mr-1" />Copy UPI: {roomUpiId}
           </Button>
           <Button variant={showHistory ? 'default' : 'outline'} size="sm" onClick={() => setShowHistory(!showHistory)}>
             <History className="w-4 h-4 mr-1" />{showHistory ? 'Current' : 'History'}
@@ -470,17 +557,19 @@ const Contributions = () => {
       </div>
 
       {pendingPayment && (
-        <UpiPaymentSelector
-          open={upiSelectorOpen}
-          onOpenChange={setUpiSelectorOpen}
-          amount={getLimit(pendingPayment.memberId, pendingPayment.term)}
-          onPaymentConfirmed={() => {
-            confirmPayment.mutate();
+        <UpiTransferDialog
+          open={upiDialogOpen}
+          onOpenChange={(open) => {
+            setUpiDialogOpen(open);
+            if (!open) setPendingPayment(null);
           }}
-          onCancel={() => {
-            setPendingPayment(null);
-            setShowFallback(false);
-          }}
+          recipientUpiId={roomUpiId}
+          recipientName={roomAdminName}
+          amount={pendingPayment.amount}
+          note={`Room Contrib - Term ${pendingPayment.term} (${month}/${year})`}
+          title={`Pay Term ${pendingPayment.term} Contribution`}
+          direction="collect"
+          onSubmitReference={submitContributionReference}
         />
       )}
 
@@ -520,13 +609,15 @@ const Contributions = () => {
                   autoFocus
                 />
                 <p className="text-[10px] text-muted-foreground">
-                  Purse will be credited by ₹{Number(partialAmount) || 0} immediately.
+                  {isAdmin
+                    ? `Purse will be credited by ₹${Number(partialAmount) || 0} immediately.`
+                    : `You'll pay ₹${Number(partialAmount) || 0} via UPI and submit the reference for admin verification.`}
                 </p>
               </div>
               <DialogFooter className="gap-2">
                 <Button variant="outline" onClick={() => setPartialOpen(false)} disabled={submitPartial.isPending}>Cancel</Button>
                 <Button onClick={() => submitPartial.mutate()} disabled={submitPartial.isPending || !Number(partialAmount)}>
-                  {submitPartial.isPending ? 'Recording…' : 'Record Payment'}
+                  {submitPartial.isPending ? 'Recording…' : isAdmin ? 'Record Payment' : 'Continue to UPI'}
                 </Button>
               </DialogFooter>
             </div>

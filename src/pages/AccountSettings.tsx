@@ -16,6 +16,7 @@ const AccountSettings = () => {
   const { toast } = useToast();
   const [name, setName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
+  const [upiId, setUpiId] = useState('');
   const [dailyLimit, setDailyLimit] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -23,6 +24,7 @@ const AccountSettings = () => {
     if (profile) {
       setName(profile.name || '');
       setMobileNumber((profile as any).mobile_number || '');
+      setUpiId(profile.upi_id || '');
     }
   }, [profile]);
 
@@ -39,7 +41,12 @@ const AccountSettings = () => {
     if (!profile || isViewOnly) return;
     setSaving(true);
     const { error } = await supabase.from('profiles')
-      .update({ name, mobile_number: mobileNumber, personal_daily_limit: Number(dailyLimit) || 0 } as any)
+      .update({
+        name,
+        mobile_number: mobileNumber,
+        upi_id: upiId.trim() || null,
+        personal_daily_limit: Number(dailyLimit) || 0,
+      } as any)
       .eq('id', profile.id);
     setSaving(false);
     if (error) { toast({ title: 'Error', description: error.message, variant: 'destructive' }); return; }
@@ -70,6 +77,17 @@ const AccountSettings = () => {
             <div className="space-y-2">
               <Label>Mobile Number</Label>
               <Input value={mobileNumber} onChange={e => setMobileNumber(e.target.value)} placeholder="+919876543210" disabled={isViewOnly} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="upiId">UPI ID / VPA (for reimbursements)</Label>
+              <Input
+                id="upiId"
+                placeholder="e.g. yourname@oksbi / 9876543210@ybl"
+                value={upiId}
+                onChange={(e) => setUpiId(e.target.value)}
+                disabled={isViewOnly}
+              />
+              <p className="text-xs text-muted-foreground">Used by the room admin to send repayments and refunds directly to your UPI.</p>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Role</span>
